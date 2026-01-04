@@ -1,124 +1,90 @@
-/*
- * Dual Ultrasonic Sensor Obstacle Direction + Low-Level-Trigger Buzzer
- * - Obstacle ahead  -> FRONT LED ON, buzzer ON (LOW), BACK LED OFF.
- * - Obstacle behind -> BACK LED ON,  buzzer ON (LOW), FRONT LED OFF.
- * - No obstacle     -> All LEDs OFF, buzzer OFF (HIGH).
- */
+#include <Servo.h>
 
-// --- Pin Definitions ---
-// Front Sensor
-const int FRONT_TRIG = 9;
-const int FRONT_ECHO = 10;
+// --- Sensor pins (unchanged) ---
+// Front Sensor (sonar 1)
+const int FRONT_TRIG = A4;
+const int FRONT_ECHO = A3;
 
-// Back Sensor
-const int BACK_TRIG = 11;
-const int BACK_ECHO = 12;
+// Back Sensor (sonar 2)\
+const int BACK_TRIG  = A2;
+const int BACK_ECHO  = A1;
 
-// Indicator LEDs
-const int FRONT_LED = 6;  // Lights when obstacle is in FRONT
-const int BACK_LED  = 5;  // Lights when obstacle is at BACK
+// Soil capacitive sensor
+const int SOIL_PIN   = A5;   // AOUT from capacitive soil sensor
 
-// Buzzer (LOW-level trigger)
-const int BUZZER_PIN = 7; // I/O pin of buzzer module
+// Ultrasonic timing
+const unsigned long TIMEOUT_US = 25000;
 
-// --- Configuration ---
-const int THRESHOLD_DIST = 15;          // Obstacle threshold in centimeters
-const unsigned long TIMEOUT_US = 25000; // 25 ms timeout for pulseIn
+// Soil calibration (update with your measured values)
+const int SOIL_DRY  = 170;   // sensor value in dry air/soil
+const int SOIL_WET  = 200;   // sensor value in water/fully wet soil
+
+// --- Servo on L293D shield ---
+Servo myServo;
+const int SERVO_PIN = 10;    // Servo header on L293D shield (use 9 if on SERVO2)
 
 void setup() {
   Serial.begin(9600);
 
-  // Sensor pins
+  // Ultrasonic sensor pins
   pinMode(FRONT_TRIG, OUTPUT);
   pinMode(FRONT_ECHO, INPUT);
   pinMode(BACK_TRIG,  OUTPUT);
   pinMode(BACK_ECHO,  INPUT);
 
-  // LED pins
-  pinMode(FRONT_LED, OUTPUT);
-  pinMode(BACK_LED,  OUTPUT);
+  // Soil sensor pin
+  pinMode(SOIL_PIN, INPUT);
 
-  // Buzzer pin
-  pinMode(BUZZER_PIN, OUTPUT);
-
-  // Ensure all outputs start OFF
   digitalWrite(FRONT_TRIG, LOW);
   digitalWrite(BACK_TRIG,  LOW);
-  digitalWrite(FRONT_LED,  LOW);
-  digitalWrite(BACK_LED,   LOW);
-  digitalWrite(BUZZER_PIN, HIGH); // HIGH = buzzer OFF (low-level trigger)
 
-  Serial.println("System Initialized: Autonomous Navigation Logic Started");
+  // Attach servo and move once to fixed angle (e.g. 90°)
+  myServo.attach(SERVO_PIN);
+  myServo.write(90);   // adjust angle if you want different fixed position
+
+  Serial.println("System Initialized: Dual Ultrasonic + Soil + Servo (fixed)");
 }
 
 void loop() {
+  // --- Read sensors ---
   int backDist  = readUltrasonic(BACK_TRIG,  BACK_ECHO);
-  delay(30);
+  delay(20);
   int frontDist = readUltrasonic(FRONT_TRIG, FRONT_ECHO);
-  delay(30);
+  delay(20);
 
-  Serial.print("Back: ");
-  Serial.print(backDist);
-  Serial.print(" cm  |  Front: ");
+  int soilRaw = analogRead(SOIL_PIN);
+
+  // Map RAW value to 0–100% (0 = completely dry, 100 = completely wet)
+  // Note: SOIL_DRY > SOIL_WET for capacitive sensors, so map accordingly.
+  int soilPercent = map(soilRaw, SOIL_DRY, SOIL_WET, 0, 100);
+  soilPercent = constrain(soilPercent, 0, 100);  // clamp output [0,100]
+
+  // --- Single-line output ---
+  Serial.print("Front: ");
   Serial.print(frontDist);
-  Serial.println(" cm");
+  Serial.print(" cm | Back: ");
+  Serial.print(backDist);
+  Serial.print(" cm | SoilRaw: ");
+  Serial.print(soilRaw);
+  Serial.print(" | Soil%: ");
+  Serial.println(soilPercent);
 
-  // Back obstacle -> BACK LED ON, buzzer ON (LOW), FRONT LED OFF
-  if (backDist > 0 && backDist < THRESHOLD_DIST) {
-    obstacleBack();
-    Serial.print("OBSTACLE BEHIND (");
-    Serial.print(backDist);
-    Serial.println(" cm)");
-  }
-  // Front obstacle -> FRONT LED ON, buzzer ON (LOW), BACK LED OFF
-  else if (frontDist > 0 && frontDist < THRESHOLD_DIST) {
-    obstacleFront();
-    Serial.print("OBSTACLE AHEAD (");
-    Serial.print(frontDist);
-    Serial.println(" cm)");
-  }
-  // No obstacle close -> everything OFF
-  else {
-    clearObstacles();
-  }
+  delay(200);
 }
 
-// --- Helper Functions ---
+// --- Helper for ultrasonic ---
 
 int readUltrasonic(int trigPin, int echoPin) {
   digitalWrite(trigPin, LOW);
   delayMicroseconds(3);
-
   digitalWrite(trigPin, HIGH);
   delayMicroseconds(10);
   digitalWrite(trigPin, LOW);
 
   unsigned long duration = pulseIn(echoPin, HIGH, TIMEOUT_US);
   if (duration == 0) {
-    return -1; // no echo
+    return -1;
   }
-
   int distance = duration * 0.034 / 2;
   return distance;
-}
-
-// Obstacle in front: FRONT LED ON, buzzer ON (LOW), BACK LED OFF
-void obstacleFront() {
-  digitalWrite(FRONT_LED, HIGH);
-  digitalWrite(BACK_LED,  LOW);
-  digitalWrite(BUZZER_PIN, LOW);  // LOW = buzzer ON (low-level trigger)
-}
-
-// Obstacle at back: BACK LED ON, buzzer ON (LOW), FRONT LED OFF
-void obstacleBack() {
-  digitalWrite(FRONT_LED, LOW);
-  digitalWrite(BACK_LED,  HIGH);
-  digitalWrite(BUZZER_PIN, LOW);  // LOW = buzzer ON
-}
-
-// No obstacle: LEDs OFF, buzzer OFF (HIGH)
-void clearObstacles() {
-  digitalWrite(FRONT_LED, LOW);
-  digitalWrite(BACK_LED,  LOW);
-  digitalWrite(BUZZER_PIN, HIGH); // HIGH = buzzer OFF
 }
